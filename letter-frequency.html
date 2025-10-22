@@ -26,7 +26,7 @@
             border-radius: 15px;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
             padding: 40px;
-            max-width: 800px;
+            max-width: 900px;
             width: 100%;
         }
 
@@ -90,9 +90,32 @@
             font-size: 22px;
         }
 
+        .view-toggle {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 5px;
+        }
+
+        .view-toggle button {
+            flex: 1;
+            padding: 10px 20px;
+            font-size: 16px;
+            background: transparent;
+            color: #666;
+            width: auto;
+        }
+
+        .view-toggle button.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
         .letter-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
             gap: 10px;
         }
 
@@ -100,28 +123,32 @@
             background: #f8f9fa;
             border: 2px solid #e9ecef;
             border-radius: 8px;
-            padding: 15px;
+            padding: 12px;
             text-align: center;
             transition: all 0.3s;
         }
 
         .letter-card:hover {
-            border-color: #667eea;
             transform: scale(1.05);
         }
 
         .letter {
             font-size: 24px;
             font-weight: bold;
-            color: #667eea;
             text-transform: uppercase;
+            margin-bottom: 8px;
         }
 
         .count {
-            font-size: 20px;
-            color: #333;
-            margin-top: 5px;
+            font-size: 18px;
             font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .case-breakdown {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.9);
+            margin-top: 4px;
         }
 
         .hidden {
@@ -154,6 +181,49 @@
             font-size: 24px;
             font-weight: bold;
         }
+
+        .chart-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            min-height: 500px;
+        }
+
+        #pieChart {
+            max-width: 100%;
+            max-height: 500px;
+        }
+
+        .legend {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+
+        .legend-letter {
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .legend-count {
+            color: #666;
+        }
     </style>
 </head>
 <body>
@@ -178,13 +248,37 @@
                     <div class="stat-label">Lettres uniques</div>
                     <div class="stat-value" id="uniqueLetters">0</div>
                 </div>
+                <div class="stat-item">
+                    <div class="stat-label">Majuscules</div>
+                    <div class="stat-value" id="totalUppercase">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Minuscules</div>
+                    <div class="stat-value" id="totalLowercase">0</div>
+                </div>
             </div>
 
-            <div id="letterGrid" class="letter-grid"></div>
+            <div class="view-toggle">
+                <button id="cardViewBtn" class="active" onclick="switchView('cards')">Vue cartes</button>
+                <button id="chartViewBtn" onclick="switchView('chart')">Vue camembert</button>
+            </div>
+
+            <div id="cardView">
+                <div id="letterGrid" class="letter-grid"></div>
+            </div>
+
+            <div id="chartView" class="hidden">
+                <div class="chart-container">
+                    <canvas id="pieChart"></canvas>
+                </div>
+                <div id="legend" class="legend"></div>
+            </div>
         </div>
     </div>
 
     <script>
+        let currentData = null;
+
         function analyzeText() {
             const text = document.getElementById('textInput').value;
 
@@ -193,52 +287,109 @@
                 return;
             }
 
-            // Compter les occurrences de chaque lettre
-            const letterCount = {};
-            const normalizedText = text.toLowerCase();
+            // Compter les occurrences de chaque lettre (total, majuscules, minuscules)
+            const letterData = {};
             let totalLetters = 0;
+            let totalUppercase = 0;
+            let totalLowercase = 0;
 
-            for (let char of normalizedText) {
+            for (let char of text) {
+                const lowerChar = char.toLowerCase();
                 // Vérifier si c'est une lettre de l'alphabet
-                if (char >= 'a' && char <= 'z') {
-                    letterCount[char] = (letterCount[char] || 0) + 1;
+                if (lowerChar >= 'a' && lowerChar <= 'z') {
+                    if (!letterData[lowerChar]) {
+                        letterData[lowerChar] = {
+                            total: 0,
+                            uppercase: 0,
+                            lowercase: 0
+                        };
+                    }
+
+                    letterData[lowerChar].total++;
                     totalLetters++;
+
+                    if (char >= 'A' && char <= 'Z') {
+                        letterData[lowerChar].uppercase++;
+                        totalUppercase++;
+                    } else {
+                        letterData[lowerChar].lowercase++;
+                        totalLowercase++;
+                    }
                 }
             }
 
+            currentData = {
+                letterData,
+                totalLetters,
+                totalUppercase,
+                totalLowercase
+            };
+
             // Afficher les résultats
-            displayResults(letterCount, totalLetters);
+            displayResults();
         }
 
-        function displayResults(letterCount, totalLetters) {
+        function getColorForFrequency(count, maxCount) {
+            if (count === 0) {
+                return {
+                    bg: '#f8f9fa',
+                    border: '#e9ecef',
+                    text: '#667eea'
+                };
+            }
+
+            // Calculer l'intensité (0 à 1)
+            const intensity = count / maxCount;
+
+            // Créer un gradient du clair au foncé
+            // Couleur de base: #667eea (violet clair) vers #2d3561 (violet très foncé)
+            const r = Math.round(102 - (102 - 45) * intensity);
+            const g = Math.round(126 - (126 - 53) * intensity);
+            const b = Math.round(234 - (234 - 97) * intensity);
+
+            return {
+                bg: `rgb(${r}, ${g}, ${b})`,
+                border: `rgb(${r}, ${g}, ${b})`,
+                text: 'white'
+            };
+        }
+
+        function displayResults() {
             const resultsDiv = document.getElementById('results');
-            const letterGrid = document.getElementById('letterGrid');
             const totalLettersSpan = document.getElementById('totalLetters');
             const uniqueLettersSpan = document.getElementById('uniqueLetters');
+            const totalUppercaseSpan = document.getElementById('totalUppercase');
+            const totalLowercaseSpan = document.getElementById('totalLowercase');
+
+            const { letterData, totalLetters, totalUppercase, totalLowercase } = currentData;
 
             // Afficher les statistiques
             totalLettersSpan.textContent = totalLetters;
-            uniqueLettersSpan.textContent = Object.keys(letterCount).length;
+            uniqueLettersSpan.textContent = Object.keys(letterData).length;
+            totalUppercaseSpan.textContent = totalUppercase;
+            totalLowercaseSpan.textContent = totalLowercase;
+
+            // Trouver le nombre max pour le gradient
+            const maxCount = Math.max(...Object.values(letterData).map(d => d.total), 1);
 
             // Créer toutes les lettres de a à z
+            const letterGrid = document.getElementById('letterGrid');
             letterGrid.innerHTML = '';
             const alphabet = 'abcdefghijklmnopqrstuvwxyz';
 
             for (let letter of alphabet) {
-                const count = letterCount[letter] || 0;
+                const data = letterData[letter] || { total: 0, uppercase: 0, lowercase: 0 };
+                const colors = getColorForFrequency(data.total, maxCount);
 
                 const card = document.createElement('div');
                 card.className = 'letter-card';
-
-                // Mettre en évidence les lettres présentes
-                if (count > 0) {
-                    card.style.background = 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
-                    card.style.borderColor = '#667eea';
-                }
+                card.style.background = colors.bg;
+                card.style.borderColor = colors.border;
 
                 card.innerHTML = `
-                    <div class="letter" style="${count > 0 ? 'color: white;' : ''}">${letter}</div>
-                    <div class="count" style="${count > 0 ? 'color: white;' : ''}">${count}</div>
+                    <div class="letter" style="color: ${colors.text};">${letter}</div>
+                    <div class="count" style="color: ${colors.text};">${data.total}</div>
+                    ${data.total > 0 ? `<div class="case-breakdown">MAJ: ${data.uppercase} | min: ${data.lowercase}</div>` : ''}
                 `;
 
                 letterGrid.appendChild(card);
@@ -247,9 +398,119 @@
             // Afficher la section des résultats
             resultsDiv.classList.remove('hidden');
 
+            // Redessiner le graphique si on est en vue graphique
+            const currentView = document.getElementById('chartView').classList.contains('hidden') ? 'cards' : 'chart';
+            if (currentView === 'chart') {
+                drawPieChart();
+            }
+
             // Scroller vers les résultats
             resultsDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
+
+        function switchView(view) {
+            const cardView = document.getElementById('cardView');
+            const chartView = document.getElementById('chartView');
+            const cardBtn = document.getElementById('cardViewBtn');
+            const chartBtn = document.getElementById('chartViewBtn');
+
+            if (view === 'cards') {
+                cardView.classList.remove('hidden');
+                chartView.classList.add('hidden');
+                cardBtn.classList.add('active');
+                chartBtn.classList.remove('active');
+            } else {
+                cardView.classList.add('hidden');
+                chartView.classList.remove('hidden');
+                cardBtn.classList.remove('active');
+                chartBtn.classList.add('active');
+                drawPieChart();
+            }
+        }
+
+        function drawPieChart() {
+            if (!currentData) return;
+
+            const canvas = document.getElementById('pieChart');
+            const ctx = canvas.getContext('2d');
+            const legend = document.getElementById('legend');
+
+            // Configurer la taille du canvas
+            const size = Math.min(500, window.innerWidth - 100);
+            canvas.width = size;
+            canvas.height = size;
+
+            const { letterData } = currentData;
+
+            // Filtrer uniquement les lettres présentes
+            const presentLetters = Object.entries(letterData)
+                .filter(([_, data]) => data.total > 0)
+                .sort((a, b) => b[1].total - a[1].total);
+
+            if (presentLetters.length === 0) return;
+
+            const total = presentLetters.reduce((sum, [_, data]) => sum + data.total, 0);
+            const centerX = size / 2;
+            const centerY = size / 2;
+            const radius = size / 2 - 20;
+
+            // Trouver le max pour les couleurs
+            const maxCount = Math.max(...presentLetters.map(([_, data]) => data.total));
+
+            // Dessiner le camembert
+            let currentAngle = -Math.PI / 2; // Commencer en haut
+
+            legend.innerHTML = '';
+
+            presentLetters.forEach(([letter, data]) => {
+                const sliceAngle = (data.total / total) * 2 * Math.PI;
+                const colors = getColorForFrequency(data.total, maxCount);
+
+                // Dessiner la portion
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, currentAngle, currentAngle + sliceAngle);
+                ctx.closePath();
+                ctx.fillStyle = colors.bg;
+                ctx.fill();
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Ajouter le label
+                const labelAngle = currentAngle + sliceAngle / 2;
+                const labelX = centerX + Math.cos(labelAngle) * (radius * 0.7);
+                const labelY = centerY + Math.sin(labelAngle) * (radius * 0.7);
+
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 16px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(letter.toUpperCase(), labelX, labelY);
+
+                ctx.font = '12px sans-serif';
+                ctx.fillText(data.total, labelX, labelY + 18);
+
+                // Ajouter à la légende
+                const legendItem = document.createElement('div');
+                legendItem.className = 'legend-item';
+                legendItem.innerHTML = `
+                    <div class="legend-color" style="background: ${colors.bg};"></div>
+                    <span class="legend-letter">${letter}</span>
+                    <span class="legend-count">(${data.total})</span>
+                `;
+                legend.appendChild(legendItem);
+
+                currentAngle += sliceAngle;
+            });
+        }
+
+        // Redessiner le graphique si la fenêtre est redimensionnée
+        window.addEventListener('resize', () => {
+            if (!document.getElementById('chartView').classList.contains('hidden')) {
+                drawPieChart();
+            }
+        });
     </script>
 </body>
 </html>
